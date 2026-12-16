@@ -79,10 +79,9 @@ AS SELECT
 FROM STREAM(bronze_claim_notes);
 
 
--- GOLD: aggregate for reporting, with liquid clustering instead of partitions / Z-order
+-- GOLD: aggregate for reporting
 
 CREATE OR REFRESH MATERIALIZED VIEW gold_charges_by_segment
-CLUSTER BY (region)
 COMMENT "Claim count and average charges by region and smoker status"
 AS SELECT
   region,
