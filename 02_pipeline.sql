@@ -1,7 +1,10 @@
 -- Day 2: Lakeflow Spark Declarative Pipeline, bronze -> silver -> gold.
 -- This is a pipeline source file, not a notebook: attach it to a pipeline and run the pipeline.
--- Pipeline settings: catalog `workspace`, schema `claims_pipeline`, serverless.
+-- Before the first run: CREATE SCHEMA IF NOT EXISTS workspace.claims_pipeline;
 -- It reads the same landing folders as the Day 1 notebook, with its own tables and checkpoints.
+
+USE CATALOG workspace;
+USE SCHEMA claims_pipeline;
 
 
 -- BRONZE: raw files as they arrived (read_files = Auto Loader in SQL)
