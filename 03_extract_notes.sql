@@ -7,6 +7,9 @@
 -- MAGIC Before running: upload `notes_answer_key.csv` to `/Volumes/workspace/claims/raw/eval/`
 -- MAGIC (a separate folder from `landing/`, so no pipeline or LLM call ever reads it).
 -- MAGIC
+-- MAGIC Run the cells from top to bottom. Each step saves a table, so later cells still work after a restart.
+-- MAGIC The `CREATE` cells show no rows; the `SELECT` cells show the results.
+-- MAGIC
 -- MAGIC If the endpoint name fails, replace `databricks-meta-llama-3-3-70b-instruct` with one from **Serving**.
 
 -- COMMAND ----------
@@ -48,26 +51,27 @@ LIMIT 10
 -- MAGIC %md
 -- MAGIC ## 2. Parse
 -- MAGIC The `regexp_replace` strips ```json fences in case the endpoint ignores `responseFormat`.
--- MAGIC A reply that still won't parse becomes null, and is counted below rather than failing the run.
+-- MAGIC A reply that still won't parse gives null fields, and is counted below rather than failing the run.
+-- MAGIC Every note states a reason for the visit, so a null reason means the reply was not parsed.
 
 -- COMMAND ----------
 
-CREATE OR REPLACE TEMP VIEW parsed AS
+CREATE OR REPLACE TABLE workspace.claims_pipeline.note_extractions_parsed AS
 SELECT
   claim_id,
   note_text,
   from_json(
     regexp_replace(raw_reply, '```json|```', ''),
-    'extraction STRUCT<age: INT, smoker: BOOLEAN, reason: STRING>'
-  ).extraction AS x
+    'age INT, smoker BOOLEAN, reason STRING'
+  ) AS x
 FROM workspace.claims_pipeline.note_extractions
 
 -- COMMAND ----------
 
 SELECT
-  count(*)                                AS notes,
-  count_if(x IS NULL)                     AS unparseable_replies
-FROM parsed
+  count(*)                    AS notes,
+  count_if(x.reason IS NULL)  AS unparseable_replies
+FROM workspace.claims_pipeline.note_extractions_parsed
 
 -- COMMAND ----------
 
@@ -77,8 +81,9 @@ FROM parsed
 
 -- COMMAND ----------
 
-CREATE OR REPLACE TEMP VIEW answer_key AS
-SELECT * FROM read_files(
+CREATE OR REPLACE TABLE workspace.claims_pipeline.note_answer_key AS
+SELECT claim_id, hard_type
+FROM read_files(
   '/Volumes/workspace/claims/raw/eval/notes_answer_key.csv',
   format => 'csv',
   header => true
@@ -98,9 +103,9 @@ SELECT
   p.x.reason        AS extracted_reason,
   (p.x.age <=> s.age)        AS age_match,
   (p.x.smoker <=> s.smoker)  AS smoker_match
-FROM parsed p
-JOIN workspace.claims_pipeline.silver_claims s ON p.claim_id = s.claim_id
-JOIN answer_key k                              ON p.claim_id = k.claim_id
+FROM workspace.claims_pipeline.note_extractions_parsed p
+JOIN workspace.claims_pipeline.silver_claims s   ON p.claim_id = s.claim_id
+JOIN workspace.claims_pipeline.note_answer_key k ON p.claim_id = k.claim_id
 
 -- COMMAND ----------
 
