@@ -109,6 +109,17 @@ JOIN workspace.claims_pipeline.note_answer_key k ON p.claim_id = k.claim_id
 
 -- COMMAND ----------
 
+-- Row counts per step: all four should be 80
+SELECT 'note_extractions' AS step, count(*) AS row_count FROM workspace.claims_pipeline.note_extractions
+UNION ALL
+SELECT 'note_extractions_parsed', count(*) FROM workspace.claims_pipeline.note_extractions_parsed
+UNION ALL
+SELECT 'note_answer_key', count(*) FROM workspace.claims_pipeline.note_answer_key
+UNION ALL
+SELECT 'note_extraction_eval', count(*) FROM workspace.claims_pipeline.note_extraction_eval
+
+-- COMMAND ----------
+
 -- Overall match rate: the number to quote
 SELECT
   count(*)                                            AS notes,
