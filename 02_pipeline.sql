@@ -36,8 +36,8 @@ FROM STREAM read_files(
 --   no ON VIOLATION        -> row is kept, failure is only counted (warn)
 
 CREATE OR REFRESH STREAMING TABLE silver_claims (
-  CONSTRAINT valid_charges EXPECT (charges > 0)          ON VIOLATION DROP ROW,
-  CONSTRAINT age_present   EXPECT (age IS NOT NULL)      ON VIOLATION DROP ROW,
+  CONSTRAINT valid_charges EXPECT (charges IS NOT NULL AND charges > 0) ON VIOLATION DROP ROW,
+  CONSTRAINT age_present   EXPECT (age IS NOT NULL)                     ON VIOLATION DROP ROW,
   CONSTRAINT known_region  EXPECT (region IN ('northeast', 'northwest', 'southeast', 'southwest'))
 )
 COMMENT "Cleaned claims; rows with bad charges or missing age are dropped"
@@ -53,6 +53,20 @@ AS SELECT
   _source_file,
   _ingested_at
 FROM STREAM(bronze_claims);
+
+-- Quarantine: the rows silver_claims drops, kept as they arrived, with the reason.
+-- Keep these conditions in step with the DROP ROW rules above; reconciliation_claims flags a mismatch.
+CREATE OR REFRESH STREAMING TABLE quarantine_claims
+COMMENT "Claims rejected by the silver rules, with the rules they failed"
+AS SELECT
+  *,
+  concat_ws(', ',
+    CASE WHEN charges IS NULL OR charges <= 0 THEN 'valid_charges' END,
+    CASE WHEN age IS NULL THEN 'age_present' END
+  ) AS failed_rules,
+  current_timestamp() AS _quarantined_at
+FROM STREAM(bronze_claims)
+WHERE charges IS NULL OR charges <= 0 OR age IS NULL;
 
 CREATE OR REFRESH STREAMING TABLE silver_claim_notes (
   CONSTRAINT has_text EXPECT (note_text IS NOT NULL AND length(note_text) > 0) ON VIOLATION DROP ROW
@@ -78,3 +92,43 @@ AS SELECT
   round(avg(bmi), 1)       AS avg_bmi
 FROM silver_claims
 GROUP BY region, smoker;
+
+
+-- RECONCILIATION: every claim in bronze must be in silver or quarantine, per region
+
+CREATE OR REFRESH MATERIALIZED VIEW reconciliation_claims (
+  CONSTRAINT all_claims_accounted_for EXPECT (is_reconciled)
+)
+COMMENT "Bronze compared with silver + quarantine: claim counts and total charges by region"
+AS
+WITH landed AS (
+  SELECT
+    coalesce(lower(region), 'unknown') AS region,
+    count(*)                           AS claims,
+    coalesce(sum(charges), 0)          AS charges
+  FROM bronze_claims
+  GROUP BY coalesce(lower(region), 'unknown')
+),
+processed_rows AS (
+  SELECT region, charges FROM silver_claims
+  UNION ALL
+  SELECT lower(region) AS region, charges FROM quarantine_claims
+),
+processed AS (
+  SELECT
+    coalesce(region, 'unknown') AS region,
+    count(*)                    AS claims,
+    coalesce(sum(charges), 0)   AS charges
+  FROM processed_rows
+  GROUP BY coalesce(region, 'unknown')
+)
+SELECT
+  coalesce(l.region, p.region)     AS region,
+  coalesce(l.claims, 0)            AS landed_claims,
+  coalesce(p.claims, 0)            AS processed_claims,
+  round(coalesce(l.charges, 0), 2) AS landed_charges,
+  round(coalesce(p.charges, 0), 2) AS processed_charges,
+  coalesce(l.claims, 0) = coalesce(p.claims, 0)
+    AND abs(coalesce(l.charges, 0) - coalesce(p.charges, 0)) < 0.01 AS is_reconciled
+FROM landed l
+FULL OUTER JOIN processed p ON l.region = p.region;
