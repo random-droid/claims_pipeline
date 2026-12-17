@@ -49,7 +49,7 @@ flowchart LR
 
 Both fields were correct on 76 of 80 notes (95%).
 
-**What this shows:** the model was right whenever the note stated the fact. When it didn't, the prompt asked for null, but the model guessed every time. Some guesses happened to be right, so the overall score hides part of the problem. A fixed output schema guarantees the format, not the truth.
+**What this shows:** 8 of the 80 notes leave out the exact age or the smoking status on purpose, to test whether the model makes things up. It was right on all 72 clear notes. On the 8 unclear ones the prompt asked for null, but the model guessed every time, and all 4 misses are there. The other 4 guesses happened to be right, so the 95% hides part of the problem. A fixed output schema guarantees the format, not the truth.
 
 ## Files
 
